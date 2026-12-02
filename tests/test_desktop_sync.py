@@ -50,6 +50,8 @@ class DesktopSyncTest(unittest.TestCase):
         transcript = self.home / "rollout.jsonl"
         transcript.write_text(json.dumps({"type": "event_msg", "payload": {
             "type": "user_message", "message": calls[1][1]}}, ensure_ascii=False), encoding="utf-8")
+        with transcript.open("a", encoding="utf-8") as stream:
+            stream.write("\n" + "x" * 2_100_000)
         desktop_mcp.finish_jobs(self.home, {"session_id": origin, "transcript_path": str(transcript),
                                             "last_assistant_message": "桌面任务已完成"})
         with sessions.database(self.home) as db:

@@ -43,7 +43,7 @@ class Client:
         threading.Thread(target=self._read, daemon=True).start()
         try:
             self.call("initialize", {"protocolVersion": "2024-11-05", "capabilities": {},
-                "clientInfo": {"name": "agent-qq-workbench", "version": "2.1.0"}})
+                "clientInfo": {"name": "agent-qq-workbench", "version": "2.1.1"}})
             self._write({"jsonrpc": "2.0", "method": "notifications/initialized"})
         except Exception:
             self.close()
@@ -122,7 +122,7 @@ class Client:
                     pass
 
 def marker(identity):
-    return "QQ请求：" + identity[:16]
+    return "QQ-REQ:" + identity[:16]
 
 def dispatch(home, identity, send, client_factory=Client):
     import sessions
@@ -161,18 +161,31 @@ def dispatch(home, identity, send, client_factory=Client):
 
 def finish_jobs(home, event):
     import sessions
-    try:
-        filename = event.get("transcript_path")
-        with open(filename, "rb") as stream:
-            stream.seek(max(0, os.fstat(stream.fileno()).st_size - 2_000_000))
-            transcript = stream.read().decode("utf-8", errors="replace")
-    except (OSError, TypeError):
-        return
     with sessions.database(home) as db:
         rows = db.execute('''SELECT j.id FROM jobs j JOIN sessions s ON s.code=j.code
             WHERE s.thread=? AND j.state IN ('submitting','submitted','delivery_unknown')''',
             (event.get("session_id"),)).fetchall()
-        for row in rows:
-            if marker(row["id"]) in transcript:
-                db.execute("UPDATE jobs SET state='done',error=NULL,result=? WHERE id=?",
-                           (sessions.last_message(event), row["id"]))
+    if not rows:
+        return
+    remaining = {row["id"]: marker(row["id"]).encode("ascii") for row in rows}
+    matched = set()
+    try:
+        filename = event.get("transcript_path")
+        with open(filename, "rb") as stream:
+            overlap = b""
+            while remaining:
+                block = stream.read(65536)
+                if not block:
+                    break
+                data = overlap + block
+                for identity, needle in list(remaining.items()):
+                    if needle in data:
+                        matched.add(identity)
+                        del remaining[identity]
+                overlap = data[-128:]
+    except (OSError, TypeError):
+        return
+    with sessions.database(home) as db:
+        for identity in matched:
+            db.execute("UPDATE jobs SET state='done',error=NULL,result=? WHERE id=? AND state IN ('submitting','submitted','delivery_unknown')",
+                       (sessions.last_message(event), identity))

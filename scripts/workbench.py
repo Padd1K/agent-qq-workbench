@@ -99,10 +99,9 @@ def main():
     event = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
     if notifications.event_kind(event) == "complete":
         if not os.environ.get("AGENT_QQ_CONTINUATION"):
-            code = sessions.register(home, event)
             notifications.ensure_bridge()
             project = Path(event["cwd"]).name
-            send(f"【Codex 一轮已结束 #{code}】\n项目：{project}\n下一轮回复：{code} 你的新任务\n编号有效期 7 天。")
+            send(f"【Codex 一轮已结束】\n项目：{project}" + sessions.completion_suffix(home, event, config))
         emit({})
     else:
         from interactive_qq import interact

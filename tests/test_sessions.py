@@ -100,5 +100,48 @@ class SessionsTest(unittest.TestCase):
         self.assertNotIn("private/path", notices[-1])
         self.assertTrue(sessions.enqueue(self.home, self.message("next"), "owner-test")[1])
 
+    def test_desktop_writer_conflict_forks_once_then_next_turn_uses_branch(self):
+        identity, _ = sessions.enqueue(self.home, self.message(), "owner-test")
+        branch = str(uuid.uuid4())
+        calls = []
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            if len(calls) == 1:
+                kwargs["stdout"].write(b"Error: thread/resume failed: thread already has an active writer\n")
+                return subprocess.CompletedProcess(argv, 1)
+            kwargs["stdout"].write((json.dumps({"type": "thread.started", "thread_id": branch}) + "\n" +
+                json.dumps({"type": "item.completed", "item": {"type": "agent_message", "text": "分支任务已完成"}})).encode())
+            return subprocess.CompletedProcess(argv, 0)
+        notices = []
+        self.assertTrue(sessions.run(self.home, identity, "codex", notices.append, runner))
+        self.assertIn("resume", calls[0])
+        self.assertIn("fork", calls[1])
+        self.assertIn("分支任务已完成", notices[-1])
+        next_id, _ = sessions.enqueue(self.home, self.message("next"), "owner-test")
+        self.assertTrue(sessions.run(self.home, next_id, "codex", notices.append, runner))
+        self.assertIn("resume", calls[2])
+        self.assertIn(branch, calls[2])
+        self.assertEqual(len(calls), 3)
+
+    def test_never_retries_after_turn_has_started(self):
+        identity, _ = sessions.enqueue(self.home, self.message(), "owner-test")
+        calls = []
+        def runner(argv, **kwargs):
+            calls.append(argv)
+            kwargs["stdout"].write(b'{"type":"turn.started"}\nError: already has an active writer\n')
+            return subprocess.CompletedProcess(argv, 1)
+        self.assertFalse(sessions.run(self.home, identity, "codex", lambda text: None, runner))
+        self.assertEqual(len(calls), 1)
+
+    def test_completion_contains_summary_without_secret_and_keeps_code(self):
+        event = {"session_id": str(uuid.uuid4()), "cwd": str(self.home),
+                 "last_assistant_message": "已完成导出功能。secret-test-value 验证通过。"}
+        config = {"official_bot": {"app_secret": "secret-test-value"}}
+        notice = sessions.completion_suffix(self.home, event, config)
+        self.assertIn("任务小结", notice)
+        self.assertIn("已完成导出功能", notice)
+        self.assertNotIn("secret-test-value", notice)
+        self.assertIn(sessions.register(self.home, event), notice)
+
 if __name__ == "__main__":
     unittest.main()

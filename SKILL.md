@@ -9,7 +9,7 @@ For installation, follow README.md. The private QQ provider must already exist o
 
 For questions, call `ask` and use a `status: answered` result to continue the current task. On `native_fallback`, use the agent's native question interface. An approval answer authorizes only the displayed action and does not replace host permission checks.
 
-Codex Stop events produce a stable session number. Authenticated QQ commands containing that number enqueue a new turn through `codex exec resume`, with ordinary sandboxing and hooks retained. Verify a real completed turn and its next completion before reporting the installation tested. A CLI continuation does not guarantee that an open desktop chat refreshes immediately.
+Codex Stop events produce a stable session number and final-response summary. Authenticated QQ commands enqueue a new turn through `codex exec resume`. A startup writer conflict falls back once to `codex exec fork`, preserving context in a separate QQ branch while retaining the number. Later QQ turns use that branch; the original desktop chat stays independent. Sandboxing and hook trust remain enforced. Verify the desktop-owned source scenario as well as ordinary CLI resume before reporting continuation tested.
 
 For DeepSeek Harness and other agents, read [agent integration](references/agents.md). Sharing one state directory uses one robot receiver; a different machine requires a shared server or a separate robot.
 

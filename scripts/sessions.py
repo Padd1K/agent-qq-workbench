@@ -38,6 +38,12 @@ def database(home):
             CREATE UNIQUE INDEX IF NOT EXISTS one_active_job ON jobs(code)
                 WHERE state IN ('queued', 'running');
         ''')
+        db.execute("BEGIN IMMEDIATE")
+        columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
+        for name in ("head_thread", "head_transcript"):
+            if name not in columns:
+                db.execute(f"ALTER TABLE sessions ADD COLUMN {name} TEXT")
+        db.commit()
         yield db
         db.commit()
     finally:
@@ -54,11 +60,69 @@ def register(home, event):
         db.execute("BEGIN IMMEDIATE")
         old = db.execute("SELECT code FROM sessions WHERE thread=?", (thread,)).fetchone()
         code = old[0] if old else "S" + secrets.token_hex(4).upper()
-        db.execute('''INSERT INTO sessions VALUES (?, ?, ?, ?, ?)
+        db.execute('''INSERT INTO sessions(code,thread,cwd,updated,transcript) VALUES (?, ?, ?, ?, ?)
             ON CONFLICT(thread) DO UPDATE SET cwd=excluded.cwd,
                 updated=excluded.updated, transcript=excluded.transcript''',
             (code, thread, cwd, time.time(), transcript))
     return code
+
+
+def summary(text, config=None):
+    text = str(text or "").strip()
+    def hide(value):
+        nonlocal text
+        if isinstance(value, dict):
+            for name, child in value.items():
+                if isinstance(child, (str, int)) and child and re.search(
+                        r"secret|token|api_key|openid|recipient_qq|sender_qq|app_id", name, re.I):
+                    if len(str(child)) >= 5:
+                        text = text.replace(str(child), "[已隐藏]")
+                elif isinstance(child, (dict, list)):
+                    hide(child)
+        elif isinstance(value, list):
+            for child in value:
+                hide(child)
+    hide(config or {})
+    text = re.sub(r"(?:gh[pousr]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{24,})", "[已隐藏]", text)
+    text = re.sub(r"\[([^\]]+)\]\([^\n)]+\)", r"\1", text)
+    text = text.replace("**", "")
+    text = re.sub(r"(?m)^#{1,6}\s+", "", text)
+    if not text:
+        return "本轮已结束，但未取得可发送的最终回复，请在电脑查看完整结果。"
+    if len(text) > 1000:
+        text = text[:1000] + "\n（小结已截断，完整结果见电脑。）"
+    return text
+
+
+def last_message(event):
+    if event.get("last_assistant_message"):
+        return str(event["last_assistant_message"])
+    try:
+        with open(event.get("transcript_path") or "", "rb") as stream:
+            stream.seek(max(0, os.fstat(stream.fileno()).st_size - 1_000_000))
+            lines = stream.read().splitlines()
+        for line in reversed(lines):
+            try:
+                item = json.loads(line)
+            except ValueError:
+                continue
+            payload = item.get("payload") or {}
+            if (item.get("type") == "event_msg" and payload.get("type") == "agent_message"
+                    and payload.get("phase") in (None, "final_answer")):
+                return str(payload.get("message") or "")
+            if (item.get("type") == "response_item" and payload.get("type") == "message"
+                    and payload.get("role") == "assistant" and payload.get("phase") in (None, "final_answer")):
+                return "\n".join(str(part.get("text", "")) for part in payload.get("content", [])
+                                 if part.get("type") in ("output_text", "text"))
+    except (OSError, ValueError):
+        pass
+    return ""
+
+
+def completion_suffix(home, event, config=None):
+    code = register(home, event)
+    return ("\n任务小结：\n" + summary(last_message(event), config) +
+            f"\n会话编号：{code}\n下一轮回复：{code} 你的新任务\n编号有效期 7 天。")
 
 
 def transcript_busy(filename):
@@ -117,7 +181,7 @@ def enqueue(home, message, owner):
         session = db.execute("SELECT * FROM sessions WHERE code=?", (code,)).fetchone()
         if session is None or time.time() - session["updated"] > TTL:
             raise Rejected("会话编号不存在或已过期，请查看最新完成提醒")
-        if transcript_busy(session["transcript"]):
+        if transcript_busy(session["transcript"]) or transcript_busy(session["head_transcript"]):
             raise Rejected("电脑端会话仍在运行，请结束当前轮后再发送")
         try:
             db.execute("INSERT INTO jobs(id,code,prompt,state,created) VALUES(?,?,?,'queued',?)",
@@ -130,22 +194,26 @@ def enqueue(home, message, owner):
 def claim(home, identity):
     with database(home) as db:
         db.execute("BEGIN IMMEDIATE")
-        row = db.execute('''SELECT j.*,s.thread,s.cwd,s.transcript FROM jobs j
+        row = db.execute('''SELECT j.*,s.thread,s.cwd,s.transcript,s.head_thread,s.head_transcript FROM jobs j
             JOIN sessions s ON s.code=j.code WHERE j.id=? AND j.state='queued' ''',
             (identity,)).fetchone()
         if row is None:
             return None
-        if time.time() - row["created"] > 600 or transcript_busy(row["transcript"]):
+        if (time.time() - row["created"] > 600 or transcript_busy(row["transcript"])
+                or transcript_busy(row["head_transcript"])):
             db.execute("UPDATE jobs SET state='failed',error='stale_or_busy' WHERE id=?", (identity,))
             return None
         db.execute("UPDATE jobs SET state='running',pid=? WHERE id=?", (os.getpid(), identity))
-        return dict(row)
+        session = dict(row)
+        session["origin_thread"] = session["thread"]
+        session["thread"] = session["head_thread"] or session["thread"]
+        return session
 
 
-def command(executable, session):
+def command(executable, session, operation="resume"):
     # Send instructions over stdin. No shell interpolation or permission bypass flags.
     return [str(executable), "exec", "--sandbox", "workspace-write", "-c",
-            'approval_policy="on-request"', "resume", "--skip-git-repo-check",
+            'approval_policy="on-request"', operation, "--skip-git-repo-check",
             "--json", session["thread"], "-"]
 
 
@@ -154,29 +222,62 @@ def run(home, identity, executable, send, runner=subprocess.run):
     if session is None:
         return False
     state, error, result = "failed", None, ""
+    head = None
+    forked = bool(session.get("head_thread"))
     try:
         send(f"【Codex 开始 #{session['code']}】\n已接收 QQ 新指令，正在续接原会话。")
         # Keep stdout/stderr private. Terminal output may contain user file contents.
         output = Path(home) / "jobs"
         output.mkdir(exist_ok=True)
         env = dict(os.environ, AGENT_QQ_CONTINUATION="1")
-        with (output / (identity + ".jsonl")).open("wb") as stream:
+        logfile = output / (identity + ".jsonl")
+        with logfile.open("wb") as stream:
             completed = runner(command(executable, session), cwd=session["cwd"],
                                input=session["prompt"].encode("utf-8"), stdout=stream,
                                stderr=stream, env=env, timeout=86400, shell=False,
                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+        initial = logfile.read_text(encoding="utf-8", errors="replace")
+        events = []
+        for line in initial.splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                pass
+        # Only a startup writer conflict is safe to retry. A started task may
+        # already have performed operations, so never replay it automatically.
+        if (completed.returncode != 0 and "already has an active writer" in initial
+                and not any(event.get("type") in ("turn.started", "item.started", "item.completed") for event in events)):
+            send(f"【Codex 续接方式 #{session['code']}】\n桌面仍占用原聊天，将保留上下文创建 QQ 分支。后续编号不变，原桌面聊天保持独立。")
+            with logfile.open("ab") as stream:
+                stream.write(b'\n{"type":"bridge.fork_fallback"}\n')
+                completed = runner(command(executable, session, "fork"), cwd=session["cwd"],
+                    input=session["prompt"].encode("utf-8"), stdout=stream, stderr=stream, env=env,
+                    timeout=86400, shell=False,
+                    creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
+            forked = True
+        events = []
+        for line in logfile.read_text(encoding="utf-8", errors="replace").splitlines():
+            try:
+                events.append(json.loads(line))
+            except ValueError:
+                pass
+        for event in events:
+            if event.get("type") == "thread.started":
+                try:
+                    head = str(uuid.UUID(str(event["thread_id"])))
+                except (ValueError, KeyError):
+                    pass
         if completed.returncode == 0:
             state = "done"
-            for line in (output / (identity + ".jsonl")).read_text(encoding="utf-8", errors="replace").splitlines():
-                try:
-                    event = json.loads(line)
-                    item = event.get("item") or {}
-                    if event.get("type") == "item.completed" and item.get("type") == "agent_message":
-                        result = str(item.get("text", ""))
-                except ValueError:
-                    pass
+            for event in events:
+                item = event.get("item") or {}
+                if event.get("type") == "item.completed" and item.get("type") == "agent_message":
+                    result = str(item.get("text", ""))
         else:
-            error = "codex_exit_" + str(completed.returncode)
+            if "already has an active writer" in logfile.read_text(encoding="utf-8", errors="replace"):
+                error = "writer_conflict"
+            else:
+                error = "codex_exit_" + str(completed.returncode)
     except subprocess.TimeoutExpired:
         error = "timeout"
     except Exception as exc:
@@ -186,12 +287,25 @@ def run(home, identity, executable, send, runner=subprocess.run):
             db.execute("UPDATE jobs SET state=?,error=?,result=? WHERE id=?",
                        (state, error, result, identity))
             db.execute("UPDATE sessions SET updated=? WHERE code=?", (time.time(), session["code"]))
+            if head and head != session["origin_thread"]:
+                codex_home = Path(os.environ.get("CODEX_HOME", str(Path.home() / ".codex")))
+                candidates = list((codex_home / "sessions").rglob("*" + head + "*.jsonl"))
+                transcript = str(candidates[0]) if candidates else ""
+                db.execute("UPDATE sessions SET head_thread=?,head_transcript=? WHERE code=?",
+                           (head, transcript, session["code"]))
     headline = "一轮已结束" if state == "done" else "续接未完成，请在电脑查看"
     text = f"【Codex {headline} #{session['code']}】"
-    if result:
-        text += "\n" + result[:1000]
+    if state == "done":
+        try:
+            config = json.loads((Path(home) / "config.json").read_text(encoding="utf-8-sig"))
+        except (OSError, ValueError):
+            config = {}
+        text += "\n任务小结：\n" + summary(result, config)
     if error:
-        text += "\n错误类别：" + error
+        detail = {"writer_conflict": "聊天仍被其它窗口占用，分支续接也未成功，请在电脑查看。"}.get(error, error)
+        text += "\n原因：" + detail
+    if forked and ((head and head != session["origin_thread"]) or session.get("head_thread")):
+        text += "\n续接位置：QQ 分支（保留上下文；原桌面聊天独立）。"
     text += f"\n下一轮回复：{session['code']} 你的新任务\n编号有效期 7 天。"
     send(text)
     return state == "done"

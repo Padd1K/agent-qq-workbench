@@ -7,6 +7,7 @@ import re
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
+VERSION = "2.0.1"
 ROOT_FILES = {".gitignore", "LICENSE", "README.md", "SKILL.md", "build_release.py",
               "config.example.json", "provider.example.json", "continuation.example.json"}
 
@@ -52,7 +53,7 @@ def main():
         manifest[filename.relative_to(ROOT).as_posix()] = hashlib.sha256(data).hexdigest()
     dest = ROOT / "dist"
     dest.mkdir(exist_ok=True)
-    target = dest / "AgentQQWorkbench-v2.0.0.zip"
+    target = dest / ("AgentQQWorkbench-v" + VERSION + ".zip")
     with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
         for filename in selected:
             archive.write(filename, filename.relative_to(ROOT).as_posix())

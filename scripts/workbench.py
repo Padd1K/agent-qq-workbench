@@ -1,10 +1,12 @@
 """CLI, completion hook, and owner-message dispatch for Agent QQ Workbench."""
 from __future__ import annotations
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
 import shutil
+import shlex
 import subprocess
 import sys
 
@@ -17,6 +19,8 @@ def main():
     sub = parser.add_subparsers(dest="action", required=True)
     for name in ("hook", "receive", "doctor"):
         sub.add_parser(name)
+    render = sub.add_parser("render-hooks")
+    render.add_argument("--output", type=Path, required=True)
     run = sub.add_parser("run")
     run.add_argument("id")
     ask = sub.add_parser("ask")
@@ -28,6 +32,22 @@ def main():
     os.environ["AGENT_QQ_HOME"] = str(home)
     import notify_qq as notifications
     import sessions
+    if args.action == "render-hooks":
+        argv = [sys.executable, str(Path(__file__).resolve()), "--home", str(home), "hook"]
+        if os.name == "nt":
+            script = "& " + " ".join("'" + arg.replace("'", "''") + "'" for arg in argv) + "; exit $LASTEXITCODE"
+            command = "powershell.exe -NoProfile -NonInteractive -EncodedCommand " + base64.b64encode(script.encode("utf-16-le")).decode()
+        else:
+            command = shlex.join(argv)
+        synchronous = {"type": "command", "command": command, "timeout": 660, "async": False}
+        candidate = {"hooks": {
+            "Stop": [{"hooks": [{**synchronous, "timeout": 20, "async": True}]}],
+            "PermissionRequest": [{"hooks": [synchronous]}],
+            "PreToolUse": [{"matcher": "(^|[.:/_])request_user_input(_async)?$|^AskUserQuestion$|^ExitPlanMode$",
+                            "hooks": [synchronous]}]}}
+        args.output.write_text(json.dumps(candidate, ensure_ascii=True, indent=2), encoding="utf-8")
+        emit({"status": "candidate_written", "installed": False})
+        return
     config = json.loads((home / "config.json").read_text(encoding="utf-8-sig"))
     if args.action == "doctor":
         emit({"enabled": bool(config.get("enabled")), "provider": (home / "provider.json").is_file(),
@@ -73,13 +93,14 @@ def main():
         from interactive_qq import interact
         def result_builder(event, response):
             return {"status": "native_fallback"} if response["mode"] == "desktop" else {
-                "status": "answered", "answer": response["text"], "mode": response["mode"], "source": response["source"]}
+                "status": "answered", "answer": response["text"], "mode": response["mode"], "source": response.get("source", "qq")}
         emit(interact(event, config, result_builder) or {"status": "native_fallback"})
         return
     event = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
     if notifications.event_kind(event) == "complete":
         if not os.environ.get("AGENT_QQ_CONTINUATION"):
             code = sessions.register(home, event)
+            notifications.ensure_bridge()
             project = Path(event["cwd"]).name
             send(f"【Codex 一轮已结束 #{code}】\n项目：{project}\n下一轮回复：{code} 你的新任务\n编号有效期 7 天。")
         emit({})
@@ -95,6 +116,9 @@ if __name__ == "__main__":
         if "receive" in sys.argv:
             import sessions
             emit({"feedback": str(exc) if isinstance(exc, sessions.Rejected) else "本地桥接错误，请在电脑查看"})
-        else:
+        elif "hook" in sys.argv:
             emit({})
+        else:
+            emit({"status": "error", "error_type": type(exc).__name__})
+            raise SystemExit(1)
         # Never turn an exception into an approval.

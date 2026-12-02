@@ -20,7 +20,7 @@ S0123ABCD 请继续实现导出功能，并验证结果
 2. 将三个 `*.example.json` 复制到该目录，分别命名为 `config.json`、`provider.json`、`continuation.json`。填写本机 provider 模块绝对路径、现有接收人绑定和 Codex 可执行文件路径，完成配置后将对应 `enabled` 设为 true。
 3. 按 [provider 接口](references/provider.md) 接入现有机器人。实际 QQ API 调用代码不在本仓库。多个 Agent 复用同一状态目录、同一接收进程。
 4. 运行 `python scripts/workbench.py --home STATE_DIRECTORY doctor`，确认配置存在。
-5. Codex 的 Stop、PermissionRequest、匹配提问工具的 PreToolUse command hook 均调用 `python /absolute/project/scripts/workbench.py --home STATE_DIRECTORY hook`。Stop 可异步执行，其余同步等待，超时建议分别 20 / 660 秒。请通过 Hooks 设置审核信任，具体格式以当前宿主版本为准。
+5. 运行 `python scripts/workbench.py --home STATE_DIRECTORY render-hooks --output hooks.candidate.json` 生成候选。将其合并到现有 Codex 用户 Hooks，保留其它处理器，然后在 Hooks 设置审核信任。候选不会自动安装。Stop 可异步执行，其余同步等待，超时分别 20 / 660 秒，具体格式以当前宿主版本为准。
 
 独立调用示例：
 

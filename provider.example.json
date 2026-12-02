@@ -1,0 +1,3 @@
+{
+  "module": "/absolute/path/outside/repository/private_provider.py"
+}

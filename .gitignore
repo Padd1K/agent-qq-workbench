@@ -11,6 +11,7 @@ config.json
 provider.json
 continuation.json
 runtime.json
+desktop-runtime.json
 private/
 state/
 jobs/

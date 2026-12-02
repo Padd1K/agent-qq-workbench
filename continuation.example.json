@@ -1,4 +1,5 @@
 {
   "enabled": false,
+  "backend": "desktop",
   "codex": "/absolute/path/to/codex"
 }

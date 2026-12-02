@@ -59,6 +59,12 @@ def main():
     send = lambda text: notifications.send(config, text)
     if args.action == "run":
         runtime = json.loads((home / "continuation.json").read_text(encoding="utf-8-sig"))
+        if runtime.get("backend", "desktop") == "desktop":
+            from desktop_mcp import dispatch
+            dispatch(home, args.id, send)
+            return
+        if runtime.get("backend") != "cli":
+            raise ValueError("Unsupported continuation backend")
         executable = runtime.get("codex") or shutil.which("codex")
         if not executable:
             raise RuntimeError("Codex not found")
@@ -70,6 +76,9 @@ def main():
         runtime = json.loads((home / "continuation.json").read_text(encoding="utf-8-sig"))
         if not runtime.get("enabled"):
             emit({"feedback": "QQ 续接尚未启用"})
+            return
+        if runtime.get("backend", "desktop") not in ("desktop", "cli"):
+            emit({"feedback": "续接后端配置无效，请在电脑核对"})
             return
         identity, created = sessions.enqueue(home, message, config["official_bot"]["recipient_openid"])
         if created:
@@ -99,6 +108,8 @@ def main():
     event = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
     if notifications.event_kind(event) == "complete":
         if not os.environ.get("AGENT_QQ_CONTINUATION"):
+            from desktop_mcp import capture_runtime
+            capture_runtime(home)
             notifications.ensure_bridge()
             project = Path(event["cwd"]).name
             send(f"【Codex 一轮已结束】\n项目：{project}" + sessions.completion_suffix(home, event, config))

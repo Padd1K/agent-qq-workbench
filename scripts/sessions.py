@@ -35,10 +35,12 @@ def database(home):
                 id TEXT PRIMARY KEY, code TEXT NOT NULL, prompt TEXT NOT NULL,
                 state TEXT NOT NULL, created REAL NOT NULL, pid INTEGER,
                 error TEXT, result TEXT);
-            CREATE UNIQUE INDEX IF NOT EXISTS one_active_job ON jobs(code)
-                WHERE state IN ('queued', 'running');
         ''')
         db.execute("BEGIN IMMEDIATE")
+        index = db.execute("SELECT sql FROM sqlite_master WHERE name='one_active_job'").fetchone()
+        if index is None or "delivery_unknown" not in index[0]:
+            db.execute("DROP INDEX IF EXISTS one_active_job")
+            db.execute("CREATE UNIQUE INDEX one_active_job ON jobs(code) WHERE state IN ('queued','running','submitting','submitted','delivery_unknown')")
         columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
         for name in ("head_thread", "head_transcript"):
             if name not in columns:
@@ -120,6 +122,8 @@ def last_message(event):
 
 
 def completion_suffix(home, event, config=None):
+    from desktop_mcp import finish_jobs
+    finish_jobs(home, event)
     code = register(home, event)
     return ("\n任务小结：\n" + summary(last_message(event), config) +
             f"\n会话编号：{code}\n下一轮回复：{code} 你的新任务\n编号有效期 7 天。")

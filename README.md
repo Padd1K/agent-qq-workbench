@@ -1,6 +1,6 @@
 # Agent QQ Workbench
 
-让 Agent 完成后发 QQ 提醒，在电脑或 QQ 回答问题和批准一次操作，并在一轮结束后用会话编号发新任务。
+让 Agent 完成后发 QQ 提醒，在电脑或 QQ 回答问题和批准一次操作，并在一轮结束后用会话编号发新任务。支持 Codex 桌面/CLI 与 DeepSeek Harness。
 
 ## 使用体验
 
@@ -12,6 +12,8 @@ S0123ABCD 请继续实现导出功能，并验证结果
 
 v2.1 默认使用桌面同步后端：本机接收程序确认身份后，通过已安装的 Codex 官方桌面 MCP 服务，把指令送入编号对应的原桌面聊天。桌面会显示 QQ 指令，Agent 在同一聊天继续工作；完成小结再通过 Stop 钩子回到 QQ，双方使用同一段历史。连接失败会明确提示，不自动创建分支。提问/审批仍使用独立的八位编号，完整内容同时出现在电脑确认窗口和 QQ，先提交的一方生效。
 
+同一个机器人也可以同时服务 DeepSeek Harness：DSH 的会话编号走本机回环端点注入原会话，Codex 的编号继续走桌面后端，两边按编号自动分流、互不串台（见 [DeepSeek 接入](references/deepseek.md)）。
+
 ## 安装
 
 需要 Python 3.10+（含 Tkinter）、保持运行且已登录的 Codex 桌面应用、应用随附的 codex-app-tools MCP 插件，以及独立配置好的本地 QQ 连接程序。Windows 为主要验证平台。无第三方 Python 依赖。
@@ -22,6 +24,8 @@ v2.1 默认使用桌面同步后端：本机接收程序确认身份后，通过
 4. 运行 `python scripts/workbench.py --home STATE_DIRECTORY doctor`，确认配置存在。
 5. 运行 `python scripts/workbench.py --home STATE_DIRECTORY render-hooks --output hooks.candidate.json` 生成候选。将其合并到现有 Codex 用户 Hooks，保留其它处理器，然后在 Hooks 设置审核信任。候选不会自动安装。Stop 可异步执行，其余同步等待，超时分别 20 / 660 秒，具体格式以当前宿主版本为准。
 6. 在原桌面聊天完成一轮。Stop 钩子会保存本次桌面连接信息到本地 `desktop-runtime.json`，绑定会话编号并发到 QQ。每次重启桌面应用后，先在原聊天完成一轮以刷新连接，再使用 QQ 续接。该文件含本机连接信息，始终留在仓库外。
+
+DeepSeek Harness 不安装 Codex 钩子：把 `integrations/deepseek` 放进 DSH profile 的 `node_modules/@local/dsh-qq-notify`，在 `cordis.patch.yml` 增加该插件条目并填好 `home` 与 `scripts`，重载插件即可。DSH 的钩子进程被限制在一次性沙箱里，写不了状态目录，所以完成提醒由宿主插件发送，续接则由插件发布的回环端点注入原会话。步骤与端点约定见 [integrations/deepseek](integrations/deepseek/README.md)。
 
 独立调用示例：
 
@@ -40,6 +44,8 @@ python scripts/workbench.py --home STATE_DIRECTORY ask --approval --question "�
 
 仅已绑定发送者可启动任务；消息 10 分钟内有效；会话编号有效期 7 天；重复消息不会重复启动；同会话只能有一个未完成的桥接任务。读取已知会话记录检测电脑端正在进行的轮次，当前轮尚未结束时提示稍后再发。
 
+后端按会话分流：编号所属会话登记为 `backend=deepseek` 时走 DSH 插件端点，其余按 `continuation.json` 的 `backend`（默认 `desktop`）处理。DSH 未运行时插件不发布端点，桥会回复「DeepSeek 续接未完成」而不是静默排队；该轮结束时插件再把任务置为完成并回发新小结。DSH 的原生审批界面不接管，`ask` 的答案不构成授权。
+
 电脑需要开机、联网，Codex 桌面保持运行，且登录和额度可用。已有旧版分支不会被修改或删除；切换同步后应把编号重新指向原桌面聊天，并在原聊天补充旧分支摘要。完成小结取最终回复的前 1000 字符，截断会标明，并隐藏本地配置中的已知凭据。程序不会绕过额度或自动购买 API。崩溃遗留的未完成任务保持锁定以避免重放，需在电脑核对后处理本地数据库。
 
 ## 隐私和发布
@@ -55,4 +61,4 @@ python -m unittest discover -s tests -v
 python build_release.py
 ```
 
-测试覆盖未知发送者、重放、忙碌、过期编号、并发排他、续接参数、shell 内容按原样传递，以及桌面/QQ首答胜出。真实 QQ 验证需要本地私有 provider。
+测试覆盖未知发送者、重放、忙碌、过期编号、并发排他、续接参数、shell 内容按原样传递、桌面/QQ 首答胜出，以及按会话选择 Codex/DeepSeek 后端与 DSH 端点未发布时的失败提示。真实 QQ 验证需要本地私有 provider。

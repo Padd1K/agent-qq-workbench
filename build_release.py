@@ -7,7 +7,7 @@ import re
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "2.1.1"
+VERSION = "2.2.0"
 ROOT_FILES = {".gitignore", "LICENSE", "README.md", "SKILL.md", "build_release.py",
               "config.example.json", "provider.example.json", "continuation.example.json"}
 
@@ -16,6 +16,10 @@ def files():
     for folder in ("scripts", "tests", "references"):
         selected += sorted(p for p in (ROOT / folder).rglob("*")
                            if p.is_file() and p.suffix in (".py", ".md") and "__pycache__" not in p.parts)
+    for folder in ("integrations",):
+        selected += sorted(p for p in (ROOT / folder).rglob("*")
+                           if p.is_file() and p.suffix in (".py", ".md", ".js", ".yml")
+                           and "__pycache__" not in p.parts)
     return selected
 
 def private_values(value, key=""):

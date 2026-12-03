@@ -42,7 +42,7 @@ def database(home):
             db.execute("DROP INDEX IF EXISTS one_active_job")
             db.execute("CREATE UNIQUE INDEX one_active_job ON jobs(code) WHERE state IN ('queued','running','submitting','submitted','delivery_unknown')")
         columns = {row[1] for row in db.execute("PRAGMA table_info(sessions)")}
-        for name in ("head_thread", "head_transcript"):
+        for name in ("head_thread", "head_transcript", "backend"):
             if name not in columns:
                 db.execute(f"ALTER TABLE sessions ADD COLUMN {name} TEXT")
         db.commit()
@@ -52,7 +52,7 @@ def database(home):
         db.close()
 
 
-def register(home, event):
+def register(home, event, backend=""):
     thread = str(uuid.UUID(str(event.get("session_id", ""))))
     cwd = str(Path(event["cwd"]).resolve())
     if not Path(cwd).is_dir():
@@ -62,10 +62,11 @@ def register(home, event):
         db.execute("BEGIN IMMEDIATE")
         old = db.execute("SELECT code FROM sessions WHERE thread=?", (thread,)).fetchone()
         code = old[0] if old else "S" + secrets.token_hex(4).upper()
-        db.execute('''INSERT INTO sessions(code,thread,cwd,updated,transcript) VALUES (?, ?, ?, ?, ?)
+        db.execute('''INSERT INTO sessions(code,thread,cwd,updated,transcript,backend) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(thread) DO UPDATE SET cwd=excluded.cwd,
-                updated=excluded.updated, transcript=excluded.transcript''',
-            (code, thread, cwd, time.time(), transcript))
+                updated=excluded.updated, transcript=excluded.transcript,
+                backend=COALESCE(NULLIF(excluded.backend, ''), sessions.backend)''',
+            (code, thread, cwd, time.time(), transcript, backend))
     return code
 
 
@@ -121,10 +122,10 @@ def last_message(event):
     return ""
 
 
-def completion_suffix(home, event, config=None):
+def completion_suffix(home, event, config=None, backend=""):
     from desktop_mcp import finish_jobs
     finish_jobs(home, event)
-    code = register(home, event)
+    code = register(home, event, backend)
     return ("\n任务小结：\n" + summary(last_message(event), config) +
             f"\n会话编号：{code}\n下一轮回复：{code} 你的新任务\n编号有效期 7 天。")
 

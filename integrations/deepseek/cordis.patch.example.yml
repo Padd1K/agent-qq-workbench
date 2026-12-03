@@ -1,0 +1,13 @@
+- insert:
+    - id: agent-qq-notify
+      name: '@local/dsh-qq-notify'
+      config:
+        # Absolute shared state directory (outside this repository).
+        home: 'C:/path/to/state'
+        # Absolute path to this repository's scripts folder.
+        scripts: 'C:/path/to/agent-qq-workbench/scripts'
+        python: 'python'
+        agent: 'DeepSeek Harness'
+        timeoutMs: 25000
+        # Subagent turns would notify the owner; keep false unless wanted.
+        includeChildren: false

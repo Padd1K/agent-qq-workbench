@@ -59,11 +59,21 @@ def main():
     send = lambda text: notifications.send(config, text)
     if args.action == "run":
         runtime = json.loads((home / "continuation.json").read_text(encoding="utf-8-sig"))
-        if runtime.get("backend", "desktop") == "desktop":
+        backend = runtime.get("backend", "desktop")
+        with sessions.database(home) as db:
+            row = db.execute("SELECT s.backend FROM jobs j JOIN sessions s ON s.code=j.code WHERE j.id=?",
+                             (args.id,)).fetchone()
+        if row is not None and row["backend"]:
+            backend = row["backend"]
+        if backend == "desktop":
             from desktop_mcp import dispatch
             dispatch(home, args.id, send)
             return
-        if runtime.get("backend") != "cli":
+        if backend == "deepseek":
+            from deepseek_continuation import run as deepseek_run
+            deepseek_run(home, args.id, send)
+            return
+        if backend != "cli":
             raise ValueError("Unsupported continuation backend")
         executable = runtime.get("codex") or shutil.which("codex")
         if not executable:
@@ -77,7 +87,7 @@ def main():
         if not runtime.get("enabled"):
             emit({"feedback": "QQ 续接尚未启用"})
             return
-        if runtime.get("backend", "desktop") not in ("desktop", "cli"):
+        if runtime.get("backend", "desktop") not in ("desktop", "cli", "deepseek"):
             emit({"feedback": "续接后端配置无效，请在电脑核对"})
             return
         identity, created = sessions.enqueue(home, message, config["official_bot"]["recipient_openid"])

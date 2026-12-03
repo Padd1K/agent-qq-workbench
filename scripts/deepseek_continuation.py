@@ -42,6 +42,18 @@ def _post(path: str, payload: dict, timeout: float = 15.0) -> dict:
         raise RuntimeError(f"DeepSeek 拒绝了续接请求：{detail}") from None
 
 
+def list_sessions() -> list[dict]:
+    """The already-authenticated local host plugin supplies live session metadata."""
+    port, token = _endpoint()
+    req = request.Request(f"http://127.0.0.1:{port}/sessions", headers={"x-qq-bridge": token})
+    with request.urlopen(req, timeout=7) as response:
+        value = json.loads(response.read(1_000_001).decode("utf-8"))
+    rows = value.get("sessions")
+    if not isinstance(rows, list):
+        raise RuntimeError("Invalid DeepSeek session catalog")
+    return rows
+
+
 def _expire_stale(home: Path) -> None:
     import sessions
     try:

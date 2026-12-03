@@ -96,6 +96,10 @@ def main():
     if args.action == "receive":
         # Only the locally installed authenticated provider invokes this boundary.
         message = json.loads(sys.stdin.buffer.read().decode("utf-8-sig"))
+        import assistant_menu
+        owner = config["official_bot"]["recipient_openid"]
+        assistant_menu.authenticate(message, owner)
+        message["content"] = assistant_menu.normalize(message.get("content"))
         runtime = json.loads((home / "continuation.json").read_text(encoding="utf-8-sig"))
         if not runtime.get("enabled"):
             emit({"feedback": "QQ 续接尚未启用"})
@@ -103,7 +107,21 @@ def main():
         if runtime.get("backend", "desktop") not in ("desktop", "cli", "deepseek"):
             emit({"feedback": "续接后端配置无效，请在电脑核对"})
             return
-        identity, created = sessions.enqueue(home, message, config["official_bot"]["recipient_openid"])
+        import re
+        if not re.match(r"^S[0-9a-f]{8}[\s:：]+", message["content"], re.I):
+            extra = config.get("menu_triggers", [])
+            extra = [value for value in extra if isinstance(value, str) and value.strip()] if isinstance(extra, list) else []
+            result = assistant_menu.receive(home, message, owner, triggers=(*assistant_menu.TRIGGERS, *extra))
+            if "task" in result:
+                message = result["task"]
+            else:
+                feedback = result.get("feedback", "")
+                if "buttons" in result:
+                    accepted = notifications.send_card(config, result["text"], result["buttons"], reply_to=str(message["id"]))
+                    feedback = "" if accepted else result["fallback"]
+                emit({"feedback": feedback})
+                return
+        identity, created = sessions.enqueue(home, message, owner)
         if created:
             executable = Path(sys.executable).with_name("pythonw.exe")
             if not executable.is_file():

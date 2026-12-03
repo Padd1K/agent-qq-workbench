@@ -67,7 +67,8 @@ class DeepSeekBackendTest(unittest.TestCase):
 
     def test_missing_endpoint_fails_the_job_instead_of_queueing(self):
         identity = self.job("deepseek")
-        with patch.object(sys, "argv", ["workbench.py", "--home", str(self.home), "run", identity]):
+        with patch.object(sys, "argv", ["workbench.py", "--home", str(self.home), "run", identity]), \
+             patch("deepseek_continuation._post", side_effect=RuntimeError("endpoint unavailable")):
             workbench.main()
         with sessions.database(self.home) as db:
             state, error = db.execute("SELECT state, error FROM jobs WHERE id=?", (identity,)).fetchone()

@@ -5,6 +5,8 @@ description: Connect coding agents to a locally configured QQ bridge for complet
 
 Use `scripts/workbench.py --help` as the executable interface. Obtain the absolute shared state directory from the existing installation, then run `--home PATH doctor`. Keep it outside this repository.
 
+For QQ assistant/project/chat navigation and direct task messages, follow [assistant menu](references/menu.md). Keep eight-hex-digit question replies on their existing route; forward all other authenticated owner events to `receive`. An empty `feedback` means the card was already sent. A selected chat expires after one idle hour; menu selection itself never starts a task.
+
 For installation, follow README.md. The private QQ provider must already exist or be supplied separately by the owner; the repository deliberately ships no QQ transport implementation. See [provider protocol](references/provider.md). Preserve existing credentials and recipient binding.
 
 For questions, call `ask` and use a `status: answered` result to continue the current task. On `native_fallback`, use the agent's native question interface. An approval answer authorizes only the displayed action and does not replace host permission checks.

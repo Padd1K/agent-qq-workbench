@@ -20,13 +20,13 @@ QQ 官方单聊可使用 Markdown 正文和指令按钮实现。按钮点击后�
 
 接口依据：[QQ 官方单聊消息及键盘协议](https://bot.q.qq.com/wiki/develop/api-v2/autogen/api/v2_users_user_openid_messages.post.html)。具体 QQ API 调用实现仍留在本机，不随仓库分发。
 
-接收程序先校验平台签名或已验证的网关连接，再核对绑定的发送者。会话指令 `S` 加八位十六进制编号独立于八位提问编号。将会话指令的原始可信事件 JSON 写入以下命令的标准输入：
+接收程序先校验平台签名或已验证的网关连接，再核对绑定的发送者。八位提问编号仍走原回答路径；其余消息（菜单、按钮、会话指令和普通文字）将原始可信事件 JSON 写入以下命令的标准输入：
 
 ```text
 python scripts/workbench.py --home STATE_DIRECTORY receive
 ```
 
-事件字段为 `id`（平台消息唯一 ID）、`timestamp`（ISO 8601，带时区）、`content` 和 `author.user_openid`。命令会再次校验发送人、时间、会话状态与消息去重。读取 stdout 的 `feedback` 并用平台被动回复接口确认，不要把 access token 放入参数或事件。
+事件字段为 `id`（平台消息唯一 ID）、`timestamp`（ISO 8601，带时区）、`content` 和 `author.user_openid`。命令会再次校验发送人、时间、会话状态与消息去重。读取 stdout 的 `feedback`，非空时用平台被动回复接口确认；空字符串表示卡片已发出。菜单要求 `send_card` 支持可选 `reply_to`，无卡片能力则返回文字菜单。参见 [助手菜单](menu.md)。不要把 access token 放入参数或事件。
 
 现有提问接收程序按 `pending/ID.json` 验证存活 PID、有效期、完整消息已发送标记和允许的答案类型。以 `os.link` / `fs.linkSync` 排他发布 `answers/ID.json`：
 

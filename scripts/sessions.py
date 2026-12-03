@@ -67,7 +67,7 @@ def register(home, event, backend=""):
         code = old[0] if old else "S" + secrets.token_hex(4).upper()
         db.execute('''INSERT INTO sessions(code,thread,cwd,updated,transcript,backend) VALUES (?, ?, ?, ?, ?, ?)
             ON CONFLICT(thread) DO UPDATE SET cwd=excluded.cwd,
-                updated=excluded.updated, transcript=excluded.transcript,
+                updated=excluded.updated, transcript=COALESCE(NULLIF(excluded.transcript, ''), sessions.transcript),
                 backend=COALESCE(NULLIF(excluded.backend, ''), sessions.backend)''',
             (code, thread, cwd, time.time(), transcript, backend))
     return code

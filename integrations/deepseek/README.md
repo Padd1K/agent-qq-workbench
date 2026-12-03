@@ -61,3 +61,7 @@ file; the port is chosen by the OS when `injectPort` is omitted.
   "DeepSeek 续接未完成" instead of queueing silently.
 - A reinstall of the skill overwrites `scripts/workbench.py` and
   `scripts/sessions.py`; re-apply the backend patch or copy them again.
+- The completion summary is the last `assistant/message` event of the turn. In
+  DSH 0.2.2 `session.eventsSnapshot` is array-like but not a function, so the
+  plugin reads it directly and falls back to `agent.frozenMessages`; calling it
+  used to throw and silently sent the empty-summary fallback text.

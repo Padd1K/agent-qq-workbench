@@ -103,7 +103,8 @@ def main() -> int:
 
     notify_qq.send(config, header + body, reply_to=reply_target(home, code))
     release_jobs(home, code, session_id)
-    append_log(home, f"sent {project} code={code or '-'}")
+    preview = " ".join(body.split())[:80]
+    append_log(home, f"sent {project} code={code or '-'} chars={len(body)} head={preview or '-'}")
     return 0
 
 

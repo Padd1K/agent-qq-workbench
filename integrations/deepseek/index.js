@@ -49,11 +49,15 @@ export function apply(ctx, config = {}) {
     const header = agent?.session?.header ?? {};
     let text = "";
     try {
-      const events = agent.session.eventsSnapshot?.() ?? agent.session.events ?? [];
+      // DSH exposes eventsSnapshot as an array-like object, not a function.
+      const snapshot = agent.session.eventsSnapshot ?? agent.session.events ?? [];
+      const events = Array.isArray(snapshot)
+        ? snapshot
+        : Array.isArray(snapshot?.events) ? snapshot.events : [];
       for (let index = events.length - 1; index >= 0; index -= 1) {
         const event = events[index];
         if (event?.type !== "assistant/message") continue;
-        const content = event.data?.message?.content ?? [];
+        const content = event.data?.message?.content ?? event.data?.content ?? [];
         text = content
           .filter((part) => part?.type === "text" && typeof part.text === "string")
           .map((part) => part.text)
@@ -61,6 +65,23 @@ export function apply(ctx, config = {}) {
         if (text) break;
       }
     } catch {}
+    if (!text) {
+      // Older builds keep the turn transcript on the agent instead of the log.
+      try {
+        const history = agent?.frozenMessages ?? [];
+        for (let index = history.length - 1; index >= 0; index -= 1) {
+          const message = history[index];
+          if (message?.role && message.role !== "assistant") continue;
+          const content = message?.content ?? message?.message?.content ?? [];
+          if (typeof content === "string") text = content;
+          else if (Array.isArray(content)) {
+            text = content.filter((part) => part?.type === "text" && typeof part.text === "string")
+              .map((part) => part.text).join("\n");
+          }
+          if (text) break;
+        }
+      } catch {}
+    }
     const payload = JSON.stringify({
       sessionId: header.id ?? agent?.id ?? "",
       cwd: header.cwd ?? "",

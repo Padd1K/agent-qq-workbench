@@ -32,13 +32,26 @@ def ensure_bridge():
     return provider().ensure_bridge()
 
 
-def send_card(config, message, buttons):
+def send_card(config, message, buttons, reply_to=""):
     """Optional provider capability; callers retain the text fallback."""
     try:
         method = getattr(provider(), "send_card", None)
-        return bool(method and method(config, message, buttons))
+        if not method:
+            return False
+        import inspect
+        if reply_to and "reply_to" in inspect.signature(method).parameters:
+            return bool(method(config, message, buttons, reply_to=reply_to))
+        return bool(method(config, message, buttons))
     except Exception:
         return False
+
+
+def send_completion(config, message, reply_to=""):
+    from reply_buttons import completion_buttons
+    match = re.search(r"S[0-9A-F]{8}(?![0-9A-F])", str(message))
+    buttons = completion_buttons(match[0]) if match else []
+    if not send_card(config, message, buttons, reply_to=reply_to):
+        send(config, message, reply_to=reply_to)
 
 def record(message):
     # No prompts, account identifiers, or local filenames in diagnostics.

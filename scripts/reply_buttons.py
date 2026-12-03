@@ -1,6 +1,11 @@
 """Transport-neutral buttons that send ordinary, request-bound answers."""
 import re
 
+def completion_buttons(code):
+    if not re.fullmatch(r"S[0-9A-F]{8}", str(code)):
+        return []
+    return [{"label": "填写下一步任务", "text": code + " ", "submit": False}]
+
 def reply_buttons(request):
     identity = str(request.get("id", ""))
     if not re.fullmatch(r"[A-F0-9]{8}", identity):

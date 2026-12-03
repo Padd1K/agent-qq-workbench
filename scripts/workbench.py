@@ -135,7 +135,7 @@ def main():
             capture_runtime(home)
             notifications.ensure_bridge()
             project = Path(event["cwd"]).name
-            send(f"【Codex 一轮已结束】\n项目：{project}" + sessions.completion_suffix(home, event, config))
+            notifications.send_completion(config, f"【Codex 一轮已结束】\n项目：{project}" + sessions.completion_suffix(home, event, config))
         emit({})
     else:
         from interactive_qq import interact

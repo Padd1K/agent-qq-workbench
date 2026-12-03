@@ -7,7 +7,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "scripts"))
-from reply_buttons import reply_buttons
+from reply_buttons import reply_buttons, completion_buttons
 import notify_qq
 import interactive_qq
 
@@ -41,6 +41,25 @@ class ReplyButtonsTest(unittest.TestCase):
     def test_unsupported_or_failed_provider_falls_back(self):
         with patch.object(notify_qq, "provider", return_value=object()):
             self.assertFalse(notify_qq.send_card({}, "message", []))
+        with patch.object(notify_qq, "provider", side_effect=RuntimeError("offline")):
+            self.assertFalse(notify_qq.send_card({}, "message", []))
+
+    def test_completion_button_prefills_without_starting_another_task(self):
+        buttons = completion_buttons("S0123ABCD")
+        self.assertEqual(buttons[0]["text"], "S0123ABCD ")
+        self.assertFalse(buttons[0]["submit"])
+        self.assertEqual(completion_buttons("wrong"), [])
+
+    def test_completion_keeps_summary_and_reply_binding(self):
+        message = "【Codex 一轮已结束】\n任务小结：已完成\n会话编号：S0123ABCD"
+        with patch.object(notify_qq, "send_card", return_value=True) as card, patch.object(notify_qq, "send") as text:
+            notify_qq.send_completion({}, message, reply_to="incoming-message")
+        self.assertEqual(card.call_args.args[1], message)
+        self.assertEqual(card.call_args.kwargs["reply_to"], "incoming-message")
+        text.assert_not_called()
+        with patch.object(notify_qq, "send_card", return_value=False), patch.object(notify_qq, "send") as text:
+            notify_qq.send_completion({}, message, reply_to="incoming-message")
+        text.assert_called_once_with({}, message, reply_to="incoming-message")
 
     def test_reconnect_retries_before_sending_one_card(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -72,8 +91,6 @@ class ReplyButtonsTest(unittest.TestCase):
             card.assert_not_called()
             text.assert_called_once()
             self.assertFalse((root / "qq-ready/A1B2C3D4.flag").exists())
-        with patch.object(notify_qq, "provider", side_effect=RuntimeError("offline")):
-            self.assertFalse(notify_qq.send_card({}, "message", []))
 
 if __name__ == "__main__":
     unittest.main()

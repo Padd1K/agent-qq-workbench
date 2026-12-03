@@ -101,7 +101,7 @@ def main() -> int:
             summary = summary[:1000] + "\n（小结已截断，完整结果见电脑。）"
         body = "\n任务小结：\n" + summary
 
-    notify_qq.send(config, header + body, reply_to=reply_target(home, code))
+    notify_qq.send_completion(config, header + body, reply_to=reply_target(home, code))
     release_jobs(home, code, session_id)
     preview = " ".join(body.split())[:80]
     append_log(home, f"sent {project} code={code or '-'} chars={len(body)} head={preview or '-'}")

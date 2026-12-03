@@ -64,6 +64,9 @@ def _item(raw, backend):
             return None
         return {"id": identity, "cwd": str(Path(cwd).resolve()), "backend": backend,
                 "title": clean(raw.get("title") or "会话 " + identity[:8]),
+                "project_id": str(raw.get("projectId") or "") if backend == "desktop" else "",
+                "project_name": clean(raw.get("projectName"), 70),
+                "project_path": str(raw.get("projectPath") or cwd),
                 "updated": float(raw.get("updatedAt") or raw.get("updated") or 0)}
     except (ValueError, TypeError, OSError):
         return None
@@ -83,6 +86,12 @@ def catalog(home, backend):
         client = Client(runtime, seed[0], timeout=7)
         rows, cursor = [], None
         try:
+            try:
+                projects = client.tool("list_projects", {}).get("projects", [])
+            except DesktopUnavailable:
+                projects = []
+            projects = {project["projectId"]: project for project in projects
+                        if project.get("hostId") == "local" and project.get("projectId")}
             # Bound remote work: at most 150 recent chats, with project/chat pagination below.
             for _ in range(3):
                 arguments = {"mode": "history", "source": "codex", "hostId": "local",
@@ -95,6 +104,9 @@ def catalog(home, backend):
                 cursor = page.get("nextCursor")
                 if not cursor:
                     break
+            rows = [{**raw, "projectName": projects.get(raw.get("projectId"), {}).get("label", ""),
+                     "projectPath": projects.get(raw.get("projectId"), {}).get("path") or raw.get("cwd")}
+                    for raw in rows]
         finally:
             client.close()
     elif backend == "deepseek":
@@ -152,8 +164,22 @@ def _home(home, owner):
 def _groups(items):
     projects = {}
     for item in items:
-        projects.setdefault(os.path.normcase(item["cwd"]), []).append(item)
+        key = ("project", item["project_id"]) if item.get("project_id") else ("cwd", os.path.normcase(item["cwd"]))
+        projects.setdefault(key, []).append(item)
     return list(projects.values())
+
+
+def _project_name(item):
+    path = item.get("project_path") or item["cwd"]
+    return clean(item.get("project_name") or Path(path).name or path, 70)
+
+
+def _page_note(total, offset, noun):
+    pages = max(1, (total + PAGE_SIZE - 1) // PAGE_SIZE)
+    note = f"共 {total} 个{noun} · 第 {offset // PAGE_SIZE + 1}/{pages} 页"
+    if offset + PAGE_SIZE < total:
+        note += "\n还有更多，请点‘下一页’。"
+    return note
 
 
 def _projects(home, owner, backend, items, offset=0):
@@ -161,16 +187,17 @@ def _projects(home, owner, backend, items, offset=0):
     name = "Codex" if backend == "desktop" else "DS"
     actions, lines = [], []
     for number, group in enumerate(groups[offset:offset + PAGE_SIZE], offset + 1):
-        project = clean(Path(group[0]["cwd"]).name, 70)
-        lines.append(f"{number}. {project}（{len(group)} 个聊天）\n   {clean(group[0]['cwd'], 140)}")
+        project = _project_name(group[0])
+        lines.append(f"{number}. {project}（{len(group)} 个聊天）\n   {clean(group[0].get('project_path') or group[0]['cwd'], 140)}")
         actions.append(_action(f"{number}.{project}", "project", backend=backend, items=group))
     if offset:
         actions.append(_action("上一页", "projects", backend=backend, items=items, offset=offset - PAGE_SIZE))
     if offset + PAGE_SIZE < len(groups):
-        actions.append(_action("下一页", "projects", backend=backend, items=items, offset=offset + PAGE_SIZE))
+        actions.append(_action("下一页 ▶", "projects", backend=backend, items=items, offset=offset + PAGE_SIZE))
     actions.extend([_action("刷新项目", "app", backend=backend), _action("选择助手", "home")])
     note = "\n显示最近 150 个本机聊天内的项目。" if backend == "desktop" else "\n显示已加载或已注册的 DS 会话项目。"
-    return _card(home, owner, f"{name} · 最近项目", "\n".join(lines) + note + "\n点击项目查看聊天。", actions)
+    return _card(home, owner, f"{name} · 最近项目", _page_note(len(groups), offset, "项目") + "\n\n" +
+                 "\n".join(lines) + note + "\n点击项目查看聊天。", actions)
 
 
 def _chats(home, owner, backend, items, offset=0):
@@ -182,10 +209,10 @@ def _chats(home, owner, backend, items, offset=0):
     if offset:
         actions.append(_action("上一页", "project", backend=backend, items=items, offset=offset - PAGE_SIZE))
     if offset + PAGE_SIZE < len(items):
-        actions.append(_action("下一页", "project", backend=backend, items=items, offset=offset + PAGE_SIZE))
+        actions.append(_action("下一页 ▶", "project", backend=backend, items=items, offset=offset + PAGE_SIZE))
     actions.extend([_action("返回项目", "app", backend=backend), _action("选择助手", "home")])
-    return _card(home, owner, f"{name} · {clean(Path(items[0]['cwd']).name, 60)}",
-                 "\n".join(lines) + "\n选择要继续的原聊天。", actions)
+    return _card(home, owner, f"{name} · {_project_name(items[0])}",
+                 _page_note(len(items), offset, "聊天") + "\n\n" + "\n".join(lines) + "\n选择要继续的原聊天。", actions)
 
 
 def _pending_question(home):
@@ -263,7 +290,7 @@ def receive(home, message, owner, triggers=TRIGGERS, load_catalog=None):
                 db.execute("INSERT INTO assistant_chats VALUES (?,?,?) ON CONFLICT(owner) DO UPDATE "
                            "SET code=excluded.code,expires=excluded.expires", (owner, code, time.time() + CHAT_TTL))
             name = "Codex" if item["backend"] == "desktop" else "DS"
-            return _card(home, owner, f"已进入 {name} 对话", f"项目：{clean(Path(item['cwd']).name)}\n"
+            return _card(home, owner, f"已进入 {name} 对话", f"项目：{_project_name(item)}\n"
                          f"聊天：{item['title']}\n编号：{code}\n接下来直接发送文字即可布置任务。"
                          "\n1 小时无消息后需重新选择；发送‘退出对话’停止接收新指令。",
                          [_action("切换项目", "app", backend=item["backend"]), _action("选择助手", "home"),

@@ -140,6 +140,67 @@ class MenuTest(unittest.TestCase):
         self.assertIn("7.", more["text"])
         self.assertLessEqual(len(more["buttons"]), 10)
 
+    def test_sidebar_project_keeps_chats_with_different_working_directories_together(self):
+        project_folder = self.home / "semester"
+        project_folder.mkdir()
+        items = [menu._item({"id": str(uuid.uuid4()), "cwd": str(folder), "title": title,
+                             "projectId": "same-sidebar-project", "projectName": "semester"}, "desktop")
+                 for folder, title in ((project_folder, "通知项目"), (self.home, "AIML学习"))]
+        groups = menu._groups(items)
+        self.assertEqual(len(groups), 1, "同一个桌面侧栏项目被按 cwd 拆成了两个 QQ 项目")
+        self.assertEqual({item["title"] for item in groups[0]}, {"通知项目", "AIML学习"})
+        projects = menu._projects(self.home, "test-owner", "desktop", items)
+        self.assertIn("semester（2 个聊天）", projects["text"])
+        chats = menu._chats(self.home, "test-owner", "desktop", groups[0])
+        self.assertIn("AIML学习", chats["text"])
+        self.assertIn("semester", chats["text"])
+        selected = self.click(chats, "2.")
+        with sessions.database(self.home) as db:
+            cwd = db.execute("SELECT cwd FROM sessions").fetchone()[0]
+        self.assertEqual(Path(cwd), self.home.resolve(), "项目归属改变时不能更改聊天原工作目录")
+
+    def test_catalog_reads_sidebar_project_metadata_before_grouping(self):
+        folder = self.home / "semester"
+        folder.mkdir()
+        sessions.register(self.home, {"session_id": self.thread, "cwd": str(self.home)})
+        (self.home / "desktop-runtime.json").write_text('{}')
+        rows = [{"id": str(uuid.uuid4()), "cwd": str(cwd), "title": title,
+                 "kind": "codex", "hostId": "local", "projectId": "sidebar-project"}
+                for cwd, title in ((folder, "通知项目"), (self.home, "AIML学习"))]
+        class Client:
+            def __init__(self, *args, **kwargs):
+                pass
+            def tool(self, name, arguments):
+                if name == "list_projects":
+                    return {"projects": [{"projectId": "sidebar-project", "hostId": "local",
+                                          "label": "semester", "path": str(folder)}]}
+                return {"threads": rows, "nextCursor": None}
+            def close(self):
+                pass
+        with patch("desktop_mcp.Client", Client), patch("desktop_mcp.capture_runtime"):
+            items = menu.catalog(self.home, "desktop")
+        self.assertEqual(len(menu._groups(items)), 1)
+        self.assertEqual(menu._project_name(items[0]), "semester")
+        self.assertEqual({Path(item["cwd"]) for item in items}, {folder.resolve(), self.home.resolve()})
+
+    def test_every_chat_is_reachable_across_explicitly_numbered_pages(self):
+        self.items = [{**self.items[0], "id": str(uuid.uuid4()), "title": f"任务 {index}"} for index in range(9)]
+        projects = self.click(self.receive("你好助手"), "Codex")
+        card = self.click(projects, "1.")
+        self.assertIn("共 9 个聊天 · 第 1/3 页", card["text"])
+        self.assertIn("还有更多", card["text"])
+        for page in (2, 3):
+            card = self.click(card, "下一页")
+            self.assertIn(f"第 {page}/3 页", card["text"])
+        self.assertIn("任务 8", card["text"])
+        self.assertFalse(any(button["label"].startswith("下一页") for button in card["buttons"]))
+
+    def test_sidebar_projects_with_same_directory_stay_separate(self):
+        items = [menu._item({"id": str(uuid.uuid4()), "cwd": str(self.home),
+                             "projectId": project_id, "projectName": project_id}, "desktop")
+                 for project_id in ("first-project", "second-project")]
+        self.assertEqual(len(menu._groups(items)), 2)
+
     def test_missing_host_shows_retry_and_does_not_enable_direct_mode(self):
         card = self.receive("你好助手")
         with patch.object(menu, "catalog", side_effect=OSError("private detail")):

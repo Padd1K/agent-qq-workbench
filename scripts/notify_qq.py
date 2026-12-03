@@ -18,8 +18,15 @@ def provider():
     spec.loader.exec_module(module)
     return module
 
-def send(config, message):
-    return provider().send(config, message)
+def send(config, message, reply_to=""):
+    # A passive reply (bound to the QQ message that started the round) is the
+    # only reliable way to reach the owner: official bots throttle proactive
+    # messages. Providers that do not support it still get the plain call.
+    import inspect
+    module = provider()
+    if reply_to and "reply_to" in inspect.signature(module.send).parameters:
+        return module.send(config, message, reply_to=reply_to)
+    return module.send(config, message)
 
 def ensure_bridge():
     return provider().ensure_bridge()

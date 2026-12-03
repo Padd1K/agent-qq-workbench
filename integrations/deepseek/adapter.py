@@ -40,6 +40,17 @@ def release_jobs(home: Path, code: str | None, session_id: str) -> None:
         pass
 
 
+def reply_target(home: Path, code: str | None) -> str:
+    """The owner's QQ message that started this round, if any."""
+    if not code:
+        return ""
+    try:
+        import sessions
+        return sessions.reply_target(home, code)
+    except Exception:
+        return ""
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--home", required=True)
@@ -90,7 +101,7 @@ def main() -> int:
             summary = summary[:1000] + "\n（小结已截断，完整结果见电脑。）"
         body = "\n任务小结：\n" + summary
 
-    notify_qq.send(config, header + body)
+    notify_qq.send(config, header + body, reply_to=reply_target(home, code))
     release_jobs(home, code, session_id)
     append_log(home, f"sent {project} code={code or '-'}")
     return 0

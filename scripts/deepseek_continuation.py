@@ -61,8 +61,9 @@ def run(home: Path, identity: str, send) -> bool:
         return False
     code = session["code"]
     target = session.get("head_thread") or session["thread"]
+    reply_to = sessions.reply_target(home, code)
     try:
-        send(f"【DeepSeek 开始 #{code}】\n已接收 QQ 新指令，正在续接原会话。")
+        send(f"【DeepSeek 开始 #{code}】\n已接收 QQ 新指令，正在续接原会话。", reply_to=reply_to)
         result = _post("/prompt", {"sessionId": target, "text": session["prompt"]})
         if not result.get("accepted"):
             raise RuntimeError(str(result.get("error") or "续接请求未被接受"))
@@ -72,6 +73,7 @@ def run(home: Path, identity: str, send) -> bool:
             db.execute("UPDATE jobs SET state='failed',error=? WHERE id=?",
                        (type(exc).__name__, identity))
         detail = str(exc) or "未知错误"
-        send(f"【DeepSeek 续接未完成 #{code}】\n原因：{detail}\n请在电脑查看，或打开 DeepSeek Harness 后重新发送。")
+        send(f"【DeepSeek 续接未完成 #{code}】\n原因：{detail}\n请在电脑查看，或打开 DeepSeek Harness 后重新发送。",
+             reply_to=reply_to)
         return False
     return True

@@ -9,6 +9,7 @@ import shutil
 import shlex
 import subprocess
 import sys
+import time
 
 def emit(value):
     print(json.dumps(value, ensure_ascii=True))
@@ -27,6 +28,8 @@ def main():
     ask.add_argument("--question", required=True)
     ask.add_argument("--option", action="append", default=[])
     ask.add_argument("--approval", action="store_true")
+    codes = sub.add_parser("codes")
+    codes.add_argument("--limit", type=int, default=5)
     args = parser.parse_args()
     home = args.home.expanduser().resolve()
     os.environ["AGENT_QQ_HOME"] = str(home)
@@ -49,6 +52,16 @@ def main():
         emit({"status": "candidate_written", "installed": False})
         return
     config = json.loads((home / "config.json").read_text(encoding="utf-8-sig"))
+    if args.action == "codes":
+        # Bootstrap: the owner can ask QQ for the current codes even before any
+        # completion notice has reached the phone.
+        with sessions.database(home) as db:
+            rows = db.execute("SELECT code,cwd,updated,backend FROM sessions "
+                              "ORDER BY updated DESC LIMIT ?", (args.limit,)).fetchall()
+        emit([{"code": row["code"], "project": Path(row["cwd"]).name,
+               "age_minutes": int((time.time() - row["updated"]) / 60),
+               "backend": row["backend"] or ""} for row in rows])
+        return
     if args.action == "doctor":
         emit({"enabled": bool(config.get("enabled")), "provider": (home / "provider.json").is_file(),
               "codex": bool(shutil.which("codex")), "session_registry": (home / "sessions.sqlite").is_file()})
@@ -56,7 +69,7 @@ def main():
     if not config.get("enabled"):
         emit({} if args.action == "hook" else {"status": "disabled"})
         return
-    send = lambda text: notifications.send(config, text)
+    send = lambda text, reply_to="": notifications.send(config, text, reply_to)
     if args.action == "run":
         runtime = json.loads((home / "continuation.json").read_text(encoding="utf-8-sig"))
         backend = runtime.get("backend", "desktop")

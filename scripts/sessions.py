@@ -45,6 +45,9 @@ def database(home):
         for name in ("head_thread", "head_transcript", "backend"):
             if name not in columns:
                 db.execute(f"ALTER TABLE sessions ADD COLUMN {name} TEXT")
+        job_columns = {row[1] for row in db.execute("PRAGMA table_info(jobs)")}
+        if "msg_id" not in job_columns:
+            db.execute("ALTER TABLE jobs ADD COLUMN msg_id TEXT")
         db.commit()
         yield db
         db.commit()
@@ -189,11 +192,22 @@ def enqueue(home, message, owner):
         if transcript_busy(session["transcript"]) or transcript_busy(session["head_transcript"]):
             raise Rejected("电脑端会话仍在运行，请结束当前轮后再发送")
         try:
-            db.execute("INSERT INTO jobs(id,code,prompt,state,created) VALUES(?,?,?,'queued',?)",
-                       (identity, code, prompt, time.time()))
+            db.execute("INSERT INTO jobs(id,code,prompt,state,created,msg_id) VALUES(?,?,?,'queued',?,?)",
+                       (identity, code, prompt, time.time(), str(message["id"])))
         except sqlite3.IntegrityError:
             raise Rejected("该会话已有任务等待或正在执行") from None
     return identity, True
+
+
+def reply_target(home, code):
+    """The QQ message that started the latest round, for a passive reply."""
+    try:
+        with database(home) as db:
+            row = db.execute("SELECT msg_id FROM jobs WHERE code=? AND COALESCE(msg_id,'')<>'' "
+                             "ORDER BY created DESC LIMIT 1", (code,)).fetchone()
+        return str(row["msg_id"]) if row else ""
+    except sqlite3.Error:
+        return ""
 
 
 def claim(home, identity):

@@ -7,7 +7,7 @@ import re
 import zipfile
 
 ROOT = Path(__file__).resolve().parent
-VERSION = "2.2.0"
+VERSION = "2.2.1"
 ROOT_FILES = {".gitignore", "LICENSE", "README.md", "SKILL.md", "build_release.py",
               "config.example.json", "provider.example.json", "continuation.example.json"}
 

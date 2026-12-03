@@ -25,12 +25,14 @@ class DeepSeekBackendTest(unittest.TestCase):
             '{"enabled": true, "backend": "desktop"}', encoding="utf-8")
         patcher = patch("notify_qq.send")
         patcher.start()
+        self._send_patch = patcher
         self.addCleanup(patcher.stop)
 
     def job(self, backend):
         thread = str(uuid.uuid4())
         code = sessions.register(self.home, {"session_id": thread, "cwd": str(self.home)}, backend=backend)
-        message = {"id": f"message-{thread}", "timestamp": datetime.now(timezone.utc).isoformat(),
+        self.msg_id = f"message-{thread}"
+        message = {"id": self.msg_id, "timestamp": datetime.now(timezone.utc).isoformat(),
                    "author": {"user_openid": "owner-test"}, "content": code + " 请继续当前任务"}
         identity, created = sessions.enqueue(self.home, message, "owner-test")
         self.assertTrue(created)
@@ -71,6 +73,24 @@ class DeepSeekBackendTest(unittest.TestCase):
             state, error = db.execute("SELECT state, error FROM jobs WHERE id=?", (identity,)).fetchone()
         self.assertEqual(state, "failed")
         self.assertEqual(error, "RuntimeError")
+
+    def test_reply_target_is_the_message_that_started_the_round(self):
+        identity = self.job("deepseek")
+        with sessions.database(self.home) as db:
+            code = db.execute("SELECT code FROM jobs WHERE id=?", (identity,)).fetchone()[0]
+        self.assertEqual(sessions.reply_target(self.home, code), self.msg_id)
+
+    def test_notification_forwards_the_reply_target(self):
+        import importlib.util
+        import notify_qq
+        spec = importlib.util.spec_from_file_location("mock_provider", PROJECT / "tests" / "mock_provider.py")
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self._send_patch.stop()
+        with patch.object(notify_qq, "provider", return_value=module):
+            notify_qq.send({"enabled": True}, "正文", reply_to="m-123")
+        self.assertEqual(module.replies[-1], "m-123")
+        self.assertEqual(module.messages[-1], "正文")
 
 
 if __name__ == "__main__":

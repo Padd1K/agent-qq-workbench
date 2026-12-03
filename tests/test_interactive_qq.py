@@ -27,7 +27,7 @@ class InteractiveTests(unittest.TestCase):
                     "received_at": request["created_at"] + .001, "mode": mode, "text": text,
                 })
             with patch.object(interaction, "ROOT", base), patch.object(interaction, "ensure_bridge", return_value=True), \
-                    patch.object(interaction.notifications, "send", side_effect=send), patch.object(interaction.notifications, "record"), \
+                    patch.object(interaction.notifications, "send", side_effect=send), patch.object(interaction.notifications, "send_card", return_value=False), patch.object(interaction.notifications, "record"), \
                     patch.object(interaction, "launch_desktop", return_value=SimpleNamespace(poll=lambda: None)):
                 result = interaction.interact(event, config)
             self.assertFalse(list((base / "pending").glob("*.json")))

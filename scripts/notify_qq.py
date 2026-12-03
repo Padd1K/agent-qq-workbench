@@ -31,6 +31,15 @@ def send(config, message, reply_to=""):
 def ensure_bridge():
     return provider().ensure_bridge()
 
+
+def send_card(config, message, buttons):
+    """Optional provider capability; callers retain the text fallback."""
+    try:
+        method = getattr(provider(), "send_card", None)
+        return bool(method and method(config, message, buttons))
+    except Exception:
+        return False
+
 def record(message):
     # No prompts, account identifiers, or local filenames in diagnostics.
     pass

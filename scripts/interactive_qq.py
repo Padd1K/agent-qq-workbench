@@ -106,7 +106,14 @@ def launch_desktop(request_path):
 def notify_in_background(config, request, content, header, footer, cancelled):
     ready_path = ROOT / "qq-ready" / (request["id"] + ".flag")
     try:
-        if cancelled.is_set() or not ensure_bridge():
+        while not cancelled.is_set():
+            if time.time() >= request["deadline"]:
+                return
+            if ensure_bridge():
+                break
+            if cancelled.wait(1):
+                return
+        if cancelled.is_set():
             return
         if len(content) > 6500:
             notifications.send(config, header + "待确认内容较长，完整内容已显示在电脑确认窗口。请在电脑上处理本次请求。")
@@ -116,7 +123,12 @@ def notify_in_background(config, request, content, header, footer, cancelled):
             if cancelled.is_set():
                 return
             suffix = footer if index == len(chunks) - 1 else f"\n（第 {index + 1}/{len(chunks)} 段，后续还有内容）"
-            notifications.send(config, header + chunk + suffix)
+            delivered = False
+            if index == len(chunks) - 1:
+                from reply_buttons import reply_buttons
+                delivered = notifications.send_card(config, header + chunk + suffix, reply_buttons(request))
+            if not delivered:
+                notifications.send(config, header + chunk + suffix)
         if not cancelled.is_set():
             ready_path.touch(exist_ok=False)
     except Exception as error:

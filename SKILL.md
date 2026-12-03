@@ -9,6 +9,8 @@ For installation, follow README.md. The private QQ provider must already exist o
 
 For questions, call `ask` and use a `status: answered` result to continue the current task. On `native_fallback`, use the agent's native question interface. An approval answer authorizes only the displayed action and does not replace host permission checks.
 
+Providers may implement `send_card` for clickable question/approval buttons; see the provider protocol. A click sends the existing request-bound reply, so owner, expiry and first-answer checks still apply. Text and desktop answers remain available; multiple questions require a composed answer.
+
 Codex Stop events produce a stable session number and final-response summary. With `backend: desktop`, authenticated QQ commands go through the installed official Desktop MCP `send_message_to_thread` tool into the original chat, using runtime connection metadata refreshed by Stop. Desktop and QQ then share one history and native tool/approval settings. Verify a real backend message appears in that original desktop chat. Connection errors and unknown delivery outcomes must remain visible; do not switch to a CLI fork when synchronization was requested. Keep prior branches intact and read their relevant history into the original chat when migrating.
 
 DeepSeek Harness uses a host plugin instead of Codex hooks, because DSH runs hook commands inside a throwaway sandbox that cannot write the state directory: install [integrations/deepseek](integrations/deepseek/README.md), keep `continuation.json` enabled, and let the per-session backend route DSH codes to the loopback endpoint. Verify one real DSH turn delivers a numbered notice in QQ and that a QQ instruction appears in the same chat.

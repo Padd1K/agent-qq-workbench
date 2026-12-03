@@ -53,6 +53,24 @@ and publishes a loopback endpoint so QQ instructions can re-enter a live session
 The endpoint binds `127.0.0.1` only and requires the `x-qq-bridge` token from that
 file; the port is chosen by the OS when `injectPort` is omitted.
 
+## Cards
+
+When the provider implements `send_card`, the completion notice goes out as a
+Markdown card and the owner's actions are buttons:
+
+- approval: `1 同意本次` / `2 拒绝` / `3 回到电脑`, each submitting the
+  request-bound reply;
+- single question: one button per option (`1`…`6`), plus `填写回答` and
+  `回到电脑`;
+- completion: `填写下一步任务`, which only pre-fills the session code
+  (`enter=false`) so the owner adds the instruction before sending.
+
+A click is an ordinary QQ message starting with the request/session code, so the
+receiver still checks sender, expiry and first-answer-wins. If the card cannot be
+sent the bridge falls back to text. Command buttons insert an `@bot` mention, so
+the receiver strips that prefix before matching. A card acknowledgement does not
+replace DSH's native permission prompt.
+
 ## Limits
 
 - Questions (`ask`) work through the documented CLI; DSH's native approval UI is

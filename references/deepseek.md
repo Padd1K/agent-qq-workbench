@@ -25,6 +25,14 @@ DSH 与 Codex 共用同一个状态目录、同一个机器人和接收进程，
 3. 注入：`deepseek_continuation.py` 读取 `<home>/deepseek-endpoint.json` 的端口与令牌，向 `127.0.0.1` 的 `POST /prompt` 投递；插件用 `sessionController.prompt(request, AbortSignal)` 以 followup 方式排队，原会话在下一轮执行该指令。
 4. 回到 QQ：该轮结束时又走第 1 步，编号保持不变，7 天有效。
 
+## 卡片（v2.3.0）
+
+- 完成提醒：`notify_qq.send_completion` 发 Markdown 卡片，标题为「一轮已结束」，正文含 Agent、项目、任务小结与会话编号；底部按钮「填写下一步任务」只把编号预填到输入框（`enter=false`），不会自动开新任务。
+- 提问与审批：`reply_buttons` 生成按钮；审批是「1 同意本次 / 2 拒绝 / 3 回到电脑」，单题选择最多 6 个选项，点击即提交。
+- 按钮点击等价于一条以「请求编号/会话编号 + 答案」开头的普通 QQ 消息，仍由接收进程校验发送者、有效期与首个答案；卡片发送失败时自动回退纯文字。
+- 指令按钮会在正文前插入 `@bot`，接收进程会先剥掉该前缀再匹配编号。
+- 普通确认只授权卡片上显示的那一次操作，不代替 DSH 宿主的原生权限审批。
+
 ## 端点约定
 
 - 只监听回环地址；端口由系统分配（可用 `injectPort` 固定），记录在 `<home>/deepseek-endpoint.json`。

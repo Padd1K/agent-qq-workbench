@@ -2,6 +2,8 @@
 
 **用 QQ 远程操作 Codex 和 DeepSeek Harness：回答问题、确认操作、接收总结、继续工作。**
 
+如果这个项目对你有用，欢迎在 GitHub 点一个 [⭐ Star](https://github.com/Padd1K/agent-qq-workbench)，支持后续更新！
+
 ## 能做什么
 
 - **支持 Codex 和 DeepSeek**：适用于 Codex 桌面/CLI 与 DeepSeek Harness。
